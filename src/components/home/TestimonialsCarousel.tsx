@@ -7,9 +7,16 @@ import { Star, ChevronLeft, ChevronRight, Quote, Play, Pause } from "lucide-reac
 import { Reveal } from "@/components/common/Reveal";
 import { useReducedMotion } from "framer-motion";
 
+export const TESTIMONIAL_INTERVAL_MS = 4000;
+
 interface TestimonialsCarouselProps {
   testimonials: TestimonialItem[];
   isDemo?: boolean;
+}
+
+function isFinePointer(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 }
 
 export default function TestimonialsCarousel({
@@ -17,36 +24,77 @@ export default function TestimonialsCarousel({
   isDemo = false,
 }: TestimonialsCarouselProps) {
   const [current, setCurrent] = useState(0);
+  const [progressKey, setProgressKey] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [isHovered, setIsHovered] = useState(false);
-  const [isFocused, setIsFocused] = useState(false);
+  const [isFocusVisible, setIsFocusVisible] = useState(false);
   const [isTouched, setIsTouched] = useState(false);
+  const [isTabHidden, setIsTabHidden] = useState(false);
 
   const shouldReduceMotion = useReducedMotion();
   const touchStartCoord = useRef<{ x: number; y: number } | null>(null);
 
   const total = testimonials.length;
 
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      setIsTabHidden(document.hidden);
+    };
+    handleVisibilityChange();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, []);
+
+  const goTo = useCallback((index: number) => {
+    setCurrent(index);
+    setProgressKey((k) => k + 1);
+  }, []);
+
   const prev = useCallback(() => {
     setCurrent((c) => (c === 0 ? total - 1 : c - 1));
+    setProgressKey((k) => k + 1);
   }, [total]);
 
   const next = useCallback(() => {
     setCurrent((c) => (c === total - 1 ? 0 : c + 1));
+    setProgressKey((k) => k + 1);
   }, [total]);
 
-  // Autoplay every 3s when playing, not hovered/focused/touched, and reduced motion is off
-  useEffect(() => {
-    if (shouldReduceMotion || !isPlaying || isHovered || isFocused || isTouched) {
-      return;
+  const isPaused =
+    Boolean(shouldReduceMotion) ||
+    !isPlaying ||
+    isHovered ||
+    isFocusVisible ||
+    isTouched ||
+    isTabHidden;
+
+  const isAutoplayActive = !shouldReduceMotion && !isPaused && total > 1;
+
+  const onMouseEnter = () => {
+    if (isFinePointer()) {
+      setIsHovered(true);
     }
+  };
 
-    const timer = setInterval(() => {
-      next();
-    }, 3000);
+  const onMouseLeave = () => {
+    setIsHovered(false);
+  };
 
-    return () => clearInterval(timer);
-  }, [shouldReduceMotion, isPlaying, isHovered, isFocused, isTouched, next]);
+  const onFocusCapture = (e: React.FocusEvent<HTMLDivElement>) => {
+    try {
+      setIsFocusVisible(e.target.matches(":focus-visible"));
+    } catch {
+      setIsFocusVisible(false);
+    }
+  };
+
+  const onBlurCapture = (e: React.FocusEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setIsFocusVisible(false);
+    }
+  };
 
   // Touch handlers that preserve vertical page scrolling (pan-y)
   const onTouchStart = (e: React.TouchEvent) => {
@@ -72,8 +120,18 @@ export default function TestimonialsCarousel({
       }
     }
     touchStartCoord.current = null;
-    // Delay resuming autoplay briefly after touch ends
-    setTimeout(() => setIsTouched(false), 1200);
+    setIsTouched(false);
+  };
+
+  const onTouchCancel = () => {
+    touchStartCoord.current = null;
+    setIsTouched(false);
+  };
+
+  const handleProgressEnd = () => {
+    if (!shouldReduceMotion && !isPaused && total > 1) {
+      next();
+    }
   };
 
   const item = testimonials[current] || testimonials[0];
@@ -95,21 +153,26 @@ export default function TestimonialsCarousel({
         <Reveal>
           <div
             data-card="true"
-            className="relative rounded-2xl bg-[var(--bg-main)] border border-[var(--border-subtle)] p-5 sm:p-8 shadow-2xl min-h-[360px] sm:min-h-[340px] flex flex-col justify-between"
+            className="relative rounded-2xl bg-[var(--bg-main)] border border-[var(--border-subtle)] p-5 sm:p-8 shadow-2xl h-[390px] sm:h-[360px] flex flex-col justify-between"
             style={{ touchAction: "pan-y" }}
-            onMouseEnter={() => setIsHovered(true)}
-            onMouseLeave={() => setIsHovered(false)}
-            onFocus={() => setIsFocused(true)}
-            onBlur={() => setIsFocused(false)}
+            onMouseEnter={onMouseEnter}
+            onMouseLeave={onMouseLeave}
+            onFocusCapture={onFocusCapture}
+            onBlurCapture={onBlurCapture}
             onTouchStart={onTouchStart}
             onTouchEnd={onTouchEnd}
+            onTouchCancel={onTouchCancel}
           >
             {/* Background Quote Mark */}
             <div className="absolute top-4 right-5 sm:top-6 sm:right-8 text-[var(--border-subtle)] pointer-events-none opacity-20">
               <Quote className="w-10 h-10 sm:w-14 sm:h-14" />
             </div>
 
-            <div className="relative z-10 flex flex-col items-center text-center">
+            <div
+              className="relative z-10 flex flex-col items-center text-center flex-1 justify-center overflow-hidden"
+              aria-live={isAutoplayActive ? "off" : "polite"}
+              aria-atomic="true"
+            >
               {/* Sample Review Chip */}
               <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-muted)] mb-3">
                 SAMPLE REVIEW
@@ -123,7 +186,7 @@ export default function TestimonialsCarousel({
               </div>
 
               {/* Review Quote with Smooth Slide & Crossfade Transition */}
-              <div className="w-full min-h-[96px] sm:min-h-[80px] flex items-center justify-center px-2">
+              <div className="w-full h-[108px] sm:h-[88px] flex items-center justify-center px-2">
                 <p
                   key={current}
                   className="font-heading text-[clamp(1rem,4.2vw,1.2rem)] sm:text-2xl text-[var(--text-primary)] leading-relaxed tracking-wide max-w-2xl animate-fade-slide"
@@ -146,8 +209,8 @@ export default function TestimonialsCarousel({
               </div>
             </div>
 
-            {/* Controls Bar: Prev, Dots, Play/Pause, Next */}
-            <div className="flex items-center justify-between mt-5 pt-3 sm:mt-6 sm:pt-4 border-t border-[var(--border-subtle)]">
+            {/* Controls Bar: Prev, Dots/Capsule, Play/Pause, Next */}
+            <div className="flex items-center justify-between mt-4 pt-3 sm:mt-5 sm:pt-4 border-t border-[var(--border-subtle)] shrink-0">
               {/* Previous button */}
               <button
                 type="button"
@@ -158,28 +221,47 @@ export default function TestimonialsCarousel({
                 <ChevronLeft className="w-4 h-4" />
               </button>
 
-              {/* Center controls: Dots indicator + Play/Pause button */}
+              {/* Center controls: Progress capsule + dots + Play/Pause button */}
               <div className="flex items-center gap-3">
                 <div className="flex items-center gap-1.5">
-                  {testimonials.map((_, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => setCurrent(i)}
-                      aria-label={`Jump to review ${i + 1}`}
-                      className={`h-1.5 rounded-full transition-all duration-300 ${
-                        current === i
-                          ? "w-6 bg-accent"
-                          : "w-1.5 bg-[var(--border-subtle)] hover:bg-[var(--text-muted)]"
-                      }`}
-                    />
-                  ))}
+                  {testimonials.map((_, i) => {
+                    const isActive = current === i;
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => goTo(i)}
+                        aria-label={`Jump to review ${i + 1}`}
+                        aria-current={isActive ? "true" : undefined}
+                        className={`relative h-1.5 rounded-full overflow-hidden transition-all duration-300 ${
+                          isActive
+                            ? "w-8 bg-[var(--border-subtle)]"
+                            : "w-1.5 bg-[var(--border-subtle)] hover:bg-[var(--text-muted)]"
+                        }`}
+                      >
+                        {isActive &&
+                          (shouldReduceMotion ? (
+                            <span className="block h-full w-full bg-accent rounded-full testimonial-progress-fill-static" />
+                          ) : (
+                            <span
+                              key={`${current}-${progressKey}`}
+                              onAnimationEnd={handleProgressEnd}
+                              className="block h-full w-full bg-accent rounded-full testimonial-progress-fill"
+                              style={{
+                                animationDuration: `${TESTIMONIAL_INTERVAL_MS}ms`,
+                                animationPlayState: isPaused ? "paused" : "running",
+                              }}
+                            />
+                          ))}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {!shouldReduceMotion && (
                   <button
                     type="button"
-                    onClick={() => setIsPlaying(!isPlaying)}
+                    onClick={() => setIsPlaying((p) => !p)}
                     aria-label={isPlaying ? "Pause testimonials rotation" : "Play testimonials rotation"}
                     className="p-1.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-accent hover:border-accent transition-colors"
                   >
