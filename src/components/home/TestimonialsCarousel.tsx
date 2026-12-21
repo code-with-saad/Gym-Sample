@@ -1,13 +1,26 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useSyncExternalStore } from "react";
 import SectionTitle from "@/components/common/SectionTitle";
 import { TestimonialItem } from "@/config/gym.config";
 import { Star, ChevronLeft, ChevronRight, Quote, Play, Pause } from "lucide-react";
 import { Reveal } from "@/components/common/Reveal";
-import { useReducedMotion } from "framer-motion";
 
 export const TESTIMONIAL_INTERVAL_MS = 4000;
+
+function subscribeReducedMotion(callback: () => void) {
+  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  mq.addEventListener("change", callback);
+  return () => mq.removeEventListener("change", callback);
+}
+
+function getReducedMotionSnapshot() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function getReducedMotionServerSnapshot() {
+  return false;
+}
 
 interface TestimonialsCarouselProps {
   testimonials: TestimonialItem[];
@@ -31,7 +44,11 @@ export default function TestimonialsCarousel({
   const [isTouched, setIsTouched] = useState(false);
   const [isTabHidden, setIsTabHidden] = useState(false);
 
-  const shouldReduceMotion = useReducedMotion();
+  const reducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    getReducedMotionServerSnapshot
+  );
   const touchStartCoord = useRef<{ x: number; y: number } | null>(null);
 
   const total = testimonials.length;
@@ -63,14 +80,14 @@ export default function TestimonialsCarousel({
   }, [total]);
 
   const isPaused =
-    Boolean(shouldReduceMotion) ||
+    reducedMotion ||
     !isPlaying ||
     isHovered ||
     isFocusVisible ||
     isTouched ||
     isTabHidden;
 
-  const isAutoplayActive = !shouldReduceMotion && !isPaused && total > 1;
+  const isAutoplayActive = !reducedMotion && !isPaused && total > 1;
 
   const onMouseEnter = () => {
     if (isFinePointer()) {
@@ -129,7 +146,7 @@ export default function TestimonialsCarousel({
   };
 
   const handleProgressEnd = () => {
-    if (!shouldReduceMotion && !isPaused && total > 1) {
+    if (!reducedMotion && !isPaused && total > 1) {
       next();
     }
   };
@@ -240,7 +257,7 @@ export default function TestimonialsCarousel({
                         }`}
                       >
                         {isActive &&
-                          (shouldReduceMotion ? (
+                          (reducedMotion ? (
                             <span className="block h-full w-full bg-accent rounded-full testimonial-progress-fill-static" />
                           ) : (
                             <span
@@ -258,7 +275,7 @@ export default function TestimonialsCarousel({
                   })}
                 </div>
 
-                {!shouldReduceMotion && (
+                {!reducedMotion && (
                   <button
                     type="button"
                     onClick={() => setIsPlaying((p) => !p)}
