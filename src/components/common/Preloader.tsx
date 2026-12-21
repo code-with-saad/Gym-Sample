@@ -39,50 +39,92 @@ export default function Preloader({
     document.documentElement.setAttribute("data-preloader", "pending");
     document.body.style.overflow = "hidden";
 
-    // Counter animation: 1 to 100 over ~2.4s (2400ms) with cubic ease-out
-    const startTime = performance.now();
-    const duration = 2400;
-    let holdTimer: NodeJS.Timeout | null = null;
-    let exitTimer: NodeJS.Timeout | null = null;
+    // Single timeline with per-frame delta clamped to 40ms
+    const TO_90_MS = 2400;
+    const MAX_HOLD_90_MS = 6000;
+    const TO_100_MS = 300;
+    const HOLD_100_MS = 300;
+    const EXIT_MS = 700;
 
-    const animate = (currentTime: number) => {
-      const elapsed = currentTime - startTime;
-      const progress = Math.min(elapsed / duration, 1);
-      // easeOutCubic: rapid early progress then easing into 100
-      const easedProgress = 1 - Math.pow(1 - progress, 3);
-      const currentVal = Math.max(1, Math.min(100, Math.round(easedProgress * 100)));
+    type Phase = "to90" | "hold90" | "to100" | "hold100" | "exit";
+    let phase: Phase = "to90";
+    let phaseTime = 0;
+    let lastTime: number | null = null;
+    let lastDisplayed = 1;
+    let cancelled = false;
 
-      setCount(currentVal);
-
-      if (progress < 1) {
-        animFrameRef.current = requestAnimationFrame(animate);
-      } else {
-        setCount(100);
-        // 0.3s hold at 100
-        holdTimer = setTimeout(() => {
-          setIsExiting(true);
-          document.body.style.overflow = "";
-
-          // 0.7s slide-up exit
-          exitTimer = setTimeout(() => {
-            setVisible(false);
-            document.documentElement.setAttribute("data-preloader", "done");
-            try {
-              sessionStorage.setItem("gym_preloader_seen", "true");
-            } catch {
-              // Ignore
-            }
-          }, 700);
-        }, 300);
+    const updateCount = (val: number) => {
+      if (val !== lastDisplayed) {
+        lastDisplayed = val;
+        setCount(val);
       }
     };
 
-    animFrameRef.current = requestAnimationFrame(animate);
+    const tick = (now: number) => {
+      if (cancelled) return;
+
+      if (lastTime === null) {
+        lastTime = now;
+      }
+      const dt = Math.min(40, Math.max(0, now - lastTime));
+      lastTime = now;
+      phaseTime += dt;
+
+      if (phase === "to90") {
+        const progress = Math.min(phaseTime / TO_90_MS, 1);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        const val = Math.max(1, Math.min(90, Math.round(1 + eased * 89)));
+        updateCount(val);
+
+        if (progress >= 1) {
+          updateCount(90);
+          phase = "hold90";
+          phaseTime = 0;
+        }
+      } else if (phase === "hold90") {
+        updateCount(90);
+        if (document.readyState === "complete" || phaseTime >= MAX_HOLD_90_MS) {
+          phase = "to100";
+          phaseTime = 0;
+        }
+      } else if (phase === "to100") {
+        const progress = Math.min(phaseTime / TO_100_MS, 1);
+        const val = Math.max(90, Math.min(100, Math.round(90 + progress * 10)));
+        updateCount(val);
+
+        if (progress >= 1) {
+          updateCount(100);
+          phase = "hold100";
+          phaseTime = 0;
+        }
+      } else if (phase === "hold100") {
+        if (phaseTime >= HOLD_100_MS) {
+          setIsExiting(true);
+          document.body.style.overflow = "";
+          phase = "exit";
+          phaseTime = 0;
+        }
+      } else if (phase === "exit") {
+        if (phaseTime >= EXIT_MS) {
+          setVisible(false);
+          document.documentElement.setAttribute("data-preloader", "done");
+          try {
+            sessionStorage.setItem("gym_preloader_seen", "true");
+          } catch {
+            // Ignore
+          }
+          return;
+        }
+      }
+
+      animFrameRef.current = requestAnimationFrame(tick);
+    };
+
+    animFrameRef.current = requestAnimationFrame(tick);
 
     return () => {
-      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-      if (holdTimer) clearTimeout(holdTimer);
-      if (exitTimer) clearTimeout(exitTimer);
+      cancelled = true;
+      if (animFrameRef.current !== null) cancelAnimationFrame(animFrameRef.current);
       document.body.style.overflow = "";
     };
   }, []);
@@ -137,7 +179,7 @@ export default function Preloader({
       {/* Thin full-width progress bar along bottom edge synced to count */}
       <div className="absolute bottom-0 left-0 right-0 h-1 bg-[var(--border-subtle)] overflow-hidden">
         <div
-          className="h-full bg-gradient-to-r from-[var(--accent-from)] to-[var(--accent-to)] transition-all duration-75 ease-out"
+          className="h-full bg-gradient-to-r from-[var(--accent-from)] to-[var(--accent-to)]"
           style={{ width: `${count}%` }}
         />
       </div>

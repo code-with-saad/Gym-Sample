@@ -3,7 +3,6 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { defaultGymConfig } from "@/config/gym.config";
 import ScrollProgressBar from "@/components/common/ScrollProgressBar";
-import BackToTop from "@/components/common/BackToTop";
 import MotionProvider from "@/components/common/MotionProvider";
 import ScrollRevealObserver from "@/components/common/ScrollRevealObserver";
 
@@ -97,7 +96,6 @@ export default function RootLayout({
           <ScrollRevealObserver />
           <ScrollProgressBar />
           {children}
-          <BackToTop />
         </MotionProvider>
       </body>
     </html>
